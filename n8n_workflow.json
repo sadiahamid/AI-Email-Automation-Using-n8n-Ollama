@@ -1,0 +1,85 @@
+{
+  "name": "Form to AI Email Reply",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "form-submit",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "5f1c2f0e-9a3b-4c77-8d11-form-submit"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json.body;\n\nconst prompt = `You are a polite and professional customer support assistant.\nWrite a complete email reply to the person below.\nRules:\n- Start with \"Dear ${d.name},\"\n- Address their message directly and helpfully\n- Keep it under 150 words\n- End with \"Best regards,\\nSupport Team\"\n- Output ONLY the email body, no subject line, no extra commentary.\n\nSubject of their message: ${d.subject}\nTheir message: ${d.message}`;\n\nreturn [{ json: { prompt, name: d.name, email: d.email, subject: d.subject } }];"
+      },
+      "name": "Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+        "parameters": {
+            "method": "POST",
+            "url": "http://localhost:11434/api/generate",
+            "sendBody": true,
+            "specifyBody": "json",
+            "jsonBody": "={{ JSON.stringify({ model: 'qwen2.5:3b', prompt: $json.prompt, stream: false }) }}",
+            "options": {
+                "timeout": 300000
+            }
+        },
+      "name": "Ollama LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const reply = ($input.first().json.response || '').trim();\nconst form = $('Build Prompt').first().json;\n\nreturn [{ json: {\n  email: form.email,\n  subject: 'Re: ' + form.subject,\n  reply: reply || 'Thank you for contacting us. We have received your message and will get back to you soon.'\n} }];"
+      },
+      "name": "Extract Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "YOUR_GMAIL@gmail.com",
+        "toEmail": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.reply }}",
+        "options": {}
+      },
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'ok' }) }}",
+        "options": {}
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Build Prompt", "type": "main", "index": 0 }]] },
+    "Build Prompt": { "main": [[{ "node": "Ollama LLM", "type": "main", "index": 0 }]] },
+    "Ollama LLM": { "main": [[{ "node": "Extract Reply", "type": "main", "index": 0 }]] },
+    "Extract Reply": { "main": [[{ "node": "Send Email", "type": "main", "index": 0 }]] },
+    "Send Email": { "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
